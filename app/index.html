@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BatchGrade Studio</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#131417">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="jszip.min.js"></script>
+<style>
+:root{
+  --bg:#131417; --surface:#1c1e23; --surface2:#22252b; --border:#2a2d34;
+  --text:#eceae4; --muted:#8b8f98; --accent:#f0a63c; --accent-ink:#1a1204;
+  --ok:#5fc98e; --radius:14px;
+}
+*{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent;}
+html,body{background:var(--bg); color:var(--text); font-family:'Sora',system-ui,sans-serif; font-size:15px;}
+.mono{font-family:'IBM Plex Mono',monospace;}
+.app{max-width:960px; margin:0 auto; padding:14px 14px 90px;}
+
+header{display:flex; align-items:baseline; gap:10px; padding:6px 2px 14px;}
+header h1{font-size:19px; font-weight:700; letter-spacing:-.02em;}
+header h1 span{color:var(--accent);}
+header .tag{font-family:'IBM Plex Mono',monospace; font-size:11px; color:var(--muted);}
+
+/* Dropzone */
+.dropzone{border:1.5px dashed var(--border); border-radius:var(--radius); padding:34px 16px; text-align:center; cursor:pointer; transition:border-color .2s, background .2s;}
+.dropzone.drag{border-color:var(--accent); background:#f0a63c0d;}
+.dropzone h2{font-size:16px; font-weight:600; margin-bottom:6px;}
+.dropzone p{color:var(--muted); font-size:13px;}
+.dropzone .big{font-size:30px; margin-bottom:10px;}
+
+/* Preview */
+.preview-wrap{display:none; position:relative; border-radius:var(--radius); overflow:hidden; background:#0b0c0e; border:1px solid var(--border); touch-action:none;}
+.preview-wrap canvas{display:block; width:100%; height:auto;}
+#canvasBefore{position:absolute; inset:0; clip-path:inset(0 50% 0 0);}
+.split-handle{position:absolute; top:0; bottom:0; left:50%; width:2px; background:var(--accent); cursor:ew-resize;}
+.split-handle::after{content:'◂ ▸'; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:var(--accent); color:var(--accent-ink); font-size:10px; padding:5px 7px; border-radius:20px; white-space:nowrap; font-weight:700;}
+.split-label{position:absolute; top:8px; font-family:'IBM Plex Mono',monospace; font-size:10px; color:#fff; background:#000a; padding:3px 8px; border-radius:6px; pointer-events:none;}
+.split-label.l{left:8px;} .split-label.r{right:8px;}
+
+/* Filmstrip */
+.filmstrip{display:none; gap:8px; overflow-x:auto; padding:10px 2px; scrollbar-width:thin;}
+.thumb{position:relative; flex:0 0 auto; width:64px; height:64px; border-radius:10px; overflow:hidden; border:2px solid transparent; cursor:pointer;}
+.thumb img{width:100%; height:100%; object-fit:cover;}
+.thumb.active{border-color:var(--accent);}
+.thumb .rm{position:absolute; top:2px; right:2px; width:18px; height:18px; border-radius:50%; background:#000c; color:#fff; border:none; font-size:11px; line-height:1; cursor:pointer;}
+.thumb.add{display:flex; align-items:center; justify-content:center; background:var(--surface); color:var(--muted); font-size:22px; border:1.5px dashed var(--border);}
+
+/* Sections */
+.section{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); margin-top:12px; overflow:hidden;}
+.section > button.head{width:100%; display:flex; justify-content:space-between; align-items:center; background:none; border:none; color:var(--text); font-family:inherit; font-size:14px; font-weight:600; padding:14px 16px; cursor:pointer;}
+.section .head .chev{color:var(--muted); transition:transform .2s;}
+.section.open .head .chev{transform:rotate(180deg);}
+.section .body{display:none; padding:4px 16px 16px;}
+.section.open .body{display:block;}
+
+/* Presets */
+.preset-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(88px,1fr)); gap:8px;}
+.preset{border:1.5px solid var(--border); background:var(--surface2); border-radius:10px; padding:0; cursor:pointer; overflow:hidden; color:var(--text); font-family:inherit;}
+.preset canvas{width:100%; height:52px; display:block; object-fit:cover;}
+.preset .nm{display:block; font-size:11px; padding:6px 4px; text-align:center;}
+.preset.active{border-color:var(--accent);}
+.preset.active .nm{color:var(--accent); font-weight:600;}
+
+/* Sliders */
+.ctl{margin-top:14px;}
+.ctl label{display:flex; justify-content:space-between; font-size:13px; color:var(--muted); margin-bottom:6px;}
+.ctl label .val{font-family:'IBM Plex Mono',monospace; color:var(--text); font-size:12px;}
+input[type=range]{width:100%; accent-color:var(--accent); height:26px;}
+select, input[type=text], input[type=number]{width:100%; background:var(--surface2); border:1px solid var(--border); color:var(--text); border-radius:9px; padding:10px 12px; font-family:inherit; font-size:14px;}
+.row{display:flex; gap:10px;} .row > *{flex:1;}
+.seg{display:flex; background:var(--surface2); border:1px solid var(--border); border-radius:9px; overflow:hidden;}
+.seg button{flex:1; background:none; border:none; color:var(--muted); font-family:inherit; font-size:12px; padding:9px 4px; cursor:pointer;}
+.seg button.active{background:var(--accent); color:var(--accent-ink); font-weight:600;}
+.hint{font-size:11.5px; color:var(--muted); margin-top:6px;}
+.reset-link{background:none; border:none; color:var(--accent); font-family:inherit; font-size:12px; cursor:pointer; padding:0; margin-top:12px;}
+
+/* Bottom bar */
+.actionbar{position:fixed; left:0; right:0; bottom:0; background:#131417f2; backdrop-filter:blur(8px); border-top:1px solid var(--border); padding:10px 14px calc(10px + env(safe-area-inset-bottom));}
+.actionbar .inner{max-width:960px; margin:0 auto; display:flex; gap:10px; align-items:center;}
+.btn{border:none; border-radius:11px; font-family:inherit; font-weight:700; font-size:14px; padding:13px 16px; cursor:pointer;}
+.btn.primary{flex:1; background:var(--accent); color:var(--accent-ink);}
+.btn.primary:disabled{opacity:.4; cursor:default;}
+.btn.ghost{background:var(--surface2); color:var(--text); border:1px solid var(--border);}
+.count{font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--muted); white-space:nowrap;}
+
+/* Progress */
+.progress{display:none; margin-top:12px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px;}
+.progress .bar{height:8px; background:var(--surface2); border-radius:6px; overflow:hidden; margin-top:8px;}
+.progress .fill{height:100%; width:0%; background:var(--accent); transition:width .2s;}
+.progress .txt{font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--muted);}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Batch<span>Grade</span> Studio</h1>
+    <span class="tag">edit once · apply to all</span>
+  </header>
+
+  <div class="dropzone" id="dropzone">
+    <div class="big">🎞️</div>
+    <h2>Add your photos</h2>
+    <p>Tap to choose, or drag & drop · JPG, PNG, WebP · as many as you like</p>
+    <input type="file" id="fileInput" accept="image/*" multiple hidden>
+  </div>
+
+  <div class="preview-wrap" id="previewWrap">
+    <canvas id="canvasAfter"></canvas>
+    <canvas id="canvasBefore"></canvas>
+    <div class="split-handle" id="splitHandle"></div>
+    <div class="split-label l">BEFORE</div>
+    <div class="split-label r">AFTER</div>
+  </div>
+
+  <div class="filmstrip" id="filmstrip"></div>
+
+  <div class="section open" id="secPresets">
+    <button class="head">Presets <span class="chev">▾</span></button>
+    <div class="body"><div class="preset-grid" id="presetGrid"></div></div>
+  </div>
+
+  <div class="section" id="secAdjust">
+    <button class="head">Fine adjustments <span class="chev">▾</span></button>
+    <div class="body">
+      <div class="ctl">
+        <div class="seg" id="autoSeg">
+          <button id="btnAuto">✨ Auto-enhance: OFF</button>
+        </div>
+        <p class="hint">One-tap fix: auto levels + tone boost, applied to every photo in the batch.</p>
+      </div>
+      <div class="ctl"><label>Brightness <span class="val" id="vBright">0</span></label><input type="range" id="sBright" min="-60" max="60" value="0"></div>
+      <div class="ctl"><label>Contrast <span class="val" id="vContrast">0</span></label><input type="range" id="sContrast" min="-50" max="50" value="0"></div>
+      <div class="ctl"><label>Highlights <span class="val" id="vHl">0</span></label><input type="range" id="sHl" min="-100" max="100" value="0"></div>
+      <div class="ctl"><label>Shadows <span class="val" id="vSh">0</span></label><input type="range" id="sSh" min="-100" max="100" value="0"></div>
+      <div class="ctl"><label>Saturation <span class="val" id="vSat">0</span></label><input type="range" id="sSat" min="-100" max="100" value="0"></div>
+      <div class="ctl"><label>Warmth <span class="val" id="vWarm">0</span></label><input type="range" id="sWarm" min="-40" max="40" value="0"></div>
+      <div class="ctl"><label>Sharpness <span class="val" id="vSharp">0</span></label><input type="range" id="sSharp" min="0" max="100" value="0"></div>
+      <div class="ctl"><label>Vignette <span class="val" id="vVig">0</span></label><input type="range" id="sVig" min="0" max="80" value="0"></div>
+      <button class="reset-link" id="resetAdjust">Reset adjustments</button>
+    </div>
+  </div>
+
+  <div class="section" id="secRetouch">
+    <button class="head">Retouch & film grain <span class="chev">▾</span></button>
+    <div class="body">
+      <div class="ctl"><label>Skin smoothing <span class="val" id="vSkin">0</span></label><input type="range" id="sSkin" min="0" max="100" value="0"></div>
+      <p class="hint">Smooths skin-tone areas only — eyes, hair and edges stay sharp. Best at 20–45 for portraits.</p>
+      <div class="ctl"><label>Film grain <span class="val" id="vGrain">0</span></label><input type="range" id="sGrain" min="0" max="60" value="0"></div>
+      <p class="hint">Note: reshaping clothing (collars, fit) or facial structure needs generative AI and isn't possible offline — for that, use Google Photos Magic Editor or Snapseed Heal on individual photos, then batch-grade them here.</p>
+    </div>
+  </div>
+
+  <div class="section" id="secWatermark">
+    <button class="head">Watermark <span class="chev">▾</span></button>
+    <div class="body">
+      <div class="ctl"><label>Text (leave empty for none)</label><input type="text" id="wmText" placeholder="© Your Name 2026"></div>
+      <div class="ctl"><label>Position</label>
+        <div class="seg" id="wmPos">
+          <button data-p="tl">Top L</button><button data-p="tr">Top R</button><button data-p="c">Center</button><button data-p="bl">Bot L</button><button data-p="br" class="active">Bot R</button>
+        </div>
+      </div>
+      <div class="row">
+        <div class="ctl"><label>Size <span class="val" id="vWmSize">3%</span></label><input type="range" id="wmSize" min="1" max="10" value="3"></div>
+        <div class="ctl"><label>Opacity <span class="val" id="vWmOp">60%</span></label><input type="range" id="wmOp" min="10" max="100" value="60"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section" id="secExport">
+    <button class="head">Resize & export <span class="chev">▾</span></button>
+    <div class="body">
+      <div class="row">
+        <div class="ctl"><label>Max width (px)</label>
+          <select id="maxWidth">
+            <option value="0">Original size</option>
+            <option value="3840">3840 (4K)</option>
+            <option value="2560">2560</option>
+            <option value="1920" selected>1920 (Full HD)</option>
+            <option value="1280">1280</option>
+            <option value="1080">1080 (social)</option>
+            <option value="800">800 (web/email)</option>
+          </select>
+        </div>
+        <div class="ctl"><label>Format</label>
+          <select id="format">
+            <option value="image/jpeg" selected>JPEG</option>
+            <option value="image/webp">WebP (smaller)</option>
+            <option value="image/png">PNG (lossless)</option>
+          </select>
+        </div>
+      </div>
+      <div class="ctl"><label>Quality <span class="val" id="vQual">88%</span></label><input type="range" id="quality" min="40" max="100" value="88"></div>
+      <p class="hint">Lower quality = smaller files. 80–90% is ideal for sharing; 60–75% for email attachments.</p>
+    </div>
+  </div>
+
+  <div class="progress" id="progress">
+    <div class="txt" id="progressTxt">Processing…</div>
+    <div class="bar"><div class="fill" id="progressFill"></div></div>
+  </div>
+</div>
+
+<div class="actionbar">
+  <div class="inner">
+    <span class="count" id="count">0 photos</span>
+    <button class="btn ghost" id="btnOne" disabled>Save this one</button>
+    <button class="btn primary" id="btnAll" disabled>Process all → ZIP</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ---------- State ---------- */
+const files = []; // {name, img}
+let activeIdx = -1;
+const S = {
+  preset:'original', bright:0, contrast:0, sat:0, warm:0, sharp:0, vig:0,
+  highlights:0, shadows:0, skin:0, grain:0, autoLevels:false,
+  wmText:'', wmPos:'br', wmSize:3, wmOp:60,
+  maxWidth:1920, format:'image/jpeg', quality:0.88
+};
+
+/* ---------- Presets (per-pixel grades) ---------- */
+const clamp = v => v<0?0:v>255?255:v;
+// Film-style S-curve with soft highlight roll-off (Hasselblad Film Curve emulation)
+const filmC = (v,mix)=>{ const t=v/255, s=t*t*(3-2*t); return 255*(s*mix + t*(1-mix)); };
+const PRESETS = [
+  {id:'original', name:'Original', fn:null},
+  {id:'hncs', name:'HB Natural', fn:(r,g,b)=>{ // HNCS: true-to-life, smooth tones, rich-not-oversaturated
+    r=filmC(r,0.35); g=filmC(g,0.35); b=filmC(b,0.35);
+    const l=r*0.299+g*0.587+b*0.114;
+    return [l+(r-l)*1.08+2, l+(g-l)*1.08, l+(b-l)*1.08-1];
+  }},
+  {id:'hbportrait', name:'HB Portrait', fn:(r,g,b)=>{ // skin-tone priority: soft curve, warm, gentle reds
+    r=filmC(r,0.22); g=filmC(g,0.22); b=filmC(b,0.22);
+    const l=r*0.299+g*0.587+b*0.114;
+    r=l+(r-l)*0.96+5; g=l+(g-l)*1.0+1; b=l+(b-l)*1.02-3;
+    return [r,g,b];
+  }},
+  {id:'hbfilm', name:'HB Film Curve', fn:(r,g,b)=>{ // medium-format film: S-curve, lifted blacks, soft highlights
+    r=filmC(r,0.5)*0.94+12; g=filmC(g,0.5)*0.94+11; b=filmC(b,0.5)*0.94+12;
+    const l=r*0.299+g*0.587+b*0.114;
+    return [l+(r-l)*1.04, l+(g-l)*1.04, l+(b-l)*1.04];
+  }},
+  {id:'hncshdr', name:'HB HDR', fn:(r,g,b)=>{ // X2D-style: lifted shadows, protected highlights, rich tone
+    const l=(r*0.299+g*0.587+b*0.114)/255, sh=Math.max(0,0.55-l)*46, hi=Math.max(0,l-0.72)*38;
+    r+=sh-hi; g+=sh-hi; b+=sh-hi;
+    const m=r*0.299+g*0.587+b*0.114;
+    return [m+(r-m)*1.16, m+(g-m)*1.16, m+(b-m)*1.16];
+  }},
+  {id:'iphone17', name:'iPhone 17 Pro', fn:(r,g,b)=>{ // Smart HDR look: bright shadows, vivid, cool-neutral
+    const l=(r*0.299+g*0.587+b*0.114)/255, sh=Math.max(0,0.5-l)*52;
+    r+=sh+3; g+=sh+3; b+=sh+6;
+    const m=r*0.299+g*0.587+b*0.114;
+    r=128+(m+(r-m)*1.14-128)*1.05; g=128+(m+(g-m)*1.14-128)*1.05; b=128+(m+(b-m)*1.14-128)*1.05;
+    return [r,g,b];
+  }},
+  {id:'cinematic', name:'Cinematic', fn:(r,g,b)=>{ // teal shadows, warm highlights, S-curve
+    const l=(r*0.299+g*0.587+b*0.114)/255, sh=1-l;
+    r = 128+(r-128)*1.12 + l*14 - sh*6;
+    g = 128+(g-128)*1.08 + 2;
+    b = 128+(b-128)*1.10 + sh*16 - l*10;
+    return [r,g,b];
+  }},
+  {id:'goldenhour', name:'Golden Hour', fn:(r,g,b)=>[r*1.10+8, g*1.03+3, b*0.88]},
+  {id:'coolfilm', name:'Cool Film', fn:(r,g,b)=>{
+    const m=(r+g+b)/3; return [r*0.94+m*0.05, g*1.0+m*0.03, b*1.08+4];
+  }},
+  {id:'bw', name:'B&W Classic', fn:(r,g,b)=>{
+    let l=r*0.299+g*0.587+b*0.114; l=128+(l-128)*1.15; return [l,l,l];
+  }},
+  {id:'vintage', name:'Vintage Fade', fn:(r,g,b)=>{
+    const m=(r+g+b)/3;
+    r=r*0.78+m*0.20+16; g=g*0.80+m*0.18+12; b=b*0.78+m*0.18+8;
+    return [r*0.96+18, g*0.94+14, b*0.92+10].map(v=>18+v*0.90);
+  }},
+  {id:'vivid', name:'Vivid Pop', fn:(r,g,b)=>{
+    const m=(r+g+b)/3;
+    return [128+((r-m)*1.45+m-128)*1.10, 128+((g-m)*1.45+m-128)*1.10, 128+((b-m)*1.45+m-128)*1.10];
+  }},
+  {id:'matte', name:'Soft Matte', fn:(r,g,b)=>{
+    const m=(r+g+b)/3;
+    return [(r*0.88+m*0.10)*0.86+26, (g*0.88+m*0.10)*0.86+26, (b*0.88+m*0.10)*0.86+28];
+  }},
+  {id:'forest', name:'Emerald', fn:(r,g,b)=>[r*0.92, g*1.06+4, b*0.96]},
+  {id:'noir', name:'Noir', fn:(r,g,b)=>{
+    let l=r*0.299+g*0.587+b*0.114; l=128+(l-128)*1.35-6; return [l,l,l];
+  }},
+];
+
+/* ---------- Core pipeline ---------- */
+function applyPipeline(ctx, w, h){
+  const preset = PRESETS.find(p=>p.id===S.preset);
+  const needPixels = preset.fn || S.bright||S.contrast||S.sat||S.warm||S.highlights||S.shadows||S.grain||S.autoLevels;
+  if(needPixels){
+    const d = ctx.getImageData(0,0,w,h), px = d.data;
+    // auto-levels: find 1% / 99% luma percentiles
+    let lo=0, hi=255;
+    if(S.autoLevels){
+      const hist=new Uint32Array(256); const n=px.length/4;
+      for(let i=0;i<px.length;i+=4) hist[(px[i]*0.299+px[i+1]*0.587+px[i+2]*0.114)|0]++;
+      let acc=0; for(let v=0;v<256;v++){acc+=hist[v]; if(acc>n*0.01){lo=v;break;}}
+      acc=0; for(let v=255;v>=0;v--){acc+=hist[v]; if(acc>n*0.01){hi=v;break;}}
+      if(hi-lo<30){lo=0;hi=255;}
+    }
+    const lvScale = 255/(hi-lo);
+    const c = 1 + S.contrast/100, satF = 1 + S.sat/100, br = S.bright, wm = S.warm;
+    const hlA = S.highlights/100*60, shA = S.shadows/100*60, gr = S.grain*0.5;
+    for(let i=0;i<px.length;i+=4){
+      let r=px[i], g=px[i+1], b=px[i+2];
+      if(S.autoLevels){ r=(r-lo)*lvScale; g=(g-lo)*lvScale; b=(b-lo)*lvScale;
+        const l0=r*0.299+g*0.587+b*0.114; r=l0+(r-l0)*1.08; g=l0+(g-l0)*1.08; b=l0+(b-l0)*1.08; }
+      if(preset.fn){ [r,g,b]=preset.fn(r,g,b); }
+      // highlights / shadows recovery
+      if(hlA||shA){
+        const l=(r*0.299+g*0.587+b*0.114)/255;
+        const adj = hlA*Math.max(0,(l-0.55)/0.45) + shA*Math.max(0,(0.5-l)/0.5);
+        r+=adj; g+=adj; b+=adj;
+      }
+      if(wm){ r+=wm*0.6; b-=wm*0.6; }
+      if(br){ r+=br; g+=br; b+=br; }
+      if(S.contrast){ r=128+(r-128)*c; g=128+(g-128)*c; b=128+(b-128)*c; }
+      if(S.sat){ const l=r*0.299+g*0.587+b*0.114; r=l+(r-l)*satF; g=l+(g-l)*satF; b=l+(b-l)*satF; }
+      if(gr){ const nz=(Math.random()-0.5)*gr; r+=nz; g+=nz; b+=nz; }
+      px[i]=clamp(r); px[i+1]=clamp(g); px[i+2]=clamp(b);
+    }
+    ctx.putImageData(d,0,0);
+  }
+  if(S.skin>0) skinSmooth(ctx, w, h, S.skin/100);
+  if(S.sharp>0) sharpen(ctx, w, h, S.sharp/100);
+  if(S.vig>0) vignette(ctx, w, h, S.vig/100);
+  drawWatermark(ctx, w, h);
+}
+
+// Skin smoothing: blur blended only into skin-tone pixels (eyes, hair, edges keep detail)
+function skinSmooth(ctx, w, h, amt){
+  const tmp=document.createElement('canvas');
+  const bw=Math.max(2,Math.round(w/6)), bh=Math.max(2,Math.round(h/6));
+  tmp.width=bw; tmp.height=bh;
+  const tctx=tmp.getContext('2d');
+  tctx.drawImage(ctx.canvas,0,0,bw,bh);
+  const big=document.createElement('canvas'); big.width=w; big.height=h;
+  const bctx=big.getContext('2d'); bctx.imageSmoothingEnabled=true;
+  bctx.drawImage(tmp,0,0,w,h);
+  const src=ctx.getImageData(0,0,w,h), blur=bctx.getImageData(0,0,w,h);
+  const s=src.data, bl=blur.data, k=amt*0.85;
+  for(let i=0;i<s.length;i+=4){
+    const r=s[i], g=s[i+1], b=s[i+2];
+    const mx=Math.max(r,g,b), mn=Math.min(r,g,b);
+    if(r>95 && g>40 && b>20 && (mx-mn)>15 && Math.abs(r-g)>15 && r>g && r>b){
+      s[i]  = r+(bl[i]-r)*k;
+      s[i+1]= g+(bl[i+1]-g)*k;
+      s[i+2]= b+(bl[i+2]-b)*k;
+    }
+  }
+  ctx.putImageData(src,0,0);
+}
+
+function sharpen(ctx, w, h, amt){
+  const src = ctx.getImageData(0,0,w,h), out = ctx.createImageData(w,h);
+  const s=src.data, o=out.data, k = amt*0.8;
+  for(let y=0;y<h;y++){
+    for(let x=0;x<w;x++){
+      const i=(y*w+x)*4;
+      if(x===0||y===0||x===w-1||y===h-1){ o[i]=s[i]; o[i+1]=s[i+1]; o[i+2]=s[i+2]; o[i+3]=s[i+3]; continue; }
+      for(let ch=0; ch<3; ch++){
+        const c=i+ch;
+        const v = s[c]*(1+4*k) - k*(s[c-4]+s[c+4]+s[c-w*4]+s[c+w*4]);
+        o[c]=clamp(v);
+      }
+      o[i+3]=s[i+3];
+    }
+  }
+  ctx.putImageData(out,0,0);
+}
+
+function vignette(ctx, w, h, amt){
+  const g = ctx.createRadialGradient(w/2,h/2, Math.min(w,h)*0.35, w/2,h/2, Math.max(w,h)*0.72);
+  g.addColorStop(0,'rgba(0,0,0,0)'); g.addColorStop(1,`rgba(0,0,0,${amt})`);
+  ctx.fillStyle=g; ctx.fillRect(0,0,w,h);
+}
+
+function drawWatermark(ctx, w, h){
+  const t = S.wmText.trim(); if(!t) return;
+  const fs = Math.max(12, w * S.wmSize/100);
+  ctx.save();
+  ctx.font = `600 ${fs}px Sora, sans-serif`;
+  ctx.globalAlpha = S.wmOp/100;
+  const pad = fs*0.8, tw = ctx.measureText(t).width;
+  let x, y;
+  if(S.wmPos==='tl'){x=pad; y=pad+fs;} else if(S.wmPos==='tr'){x=w-tw-pad; y=pad+fs;}
+  else if(S.wmPos==='c'){x=(w-tw)/2; y=h/2;}
+  else if(S.wmPos==='bl'){x=pad; y=h-pad;} else {x=w-tw-pad; y=h-pad;}
+  ctx.fillStyle='rgba(0,0,0,0.55)'; ctx.fillText(t, x+fs*0.06, y+fs*0.06);
+  ctx.fillStyle='rgba(255,255,255,0.95)'; ctx.fillText(t, x, y);
+  ctx.restore();
+}
+
+/* ---------- Preview ---------- */
+const cA = document.getElementById('canvasAfter'), cB = document.getElementById('canvasBefore');
+const wrap = document.getElementById('previewWrap');
+let renderPending=false;
+
+function requestRender(){ if(renderPending) return; renderPending=true; requestAnimationFrame(()=>{renderPending=false; renderPreview();}); }
+
+function renderPreview(){
+  if(activeIdx<0){ wrap.style.display='none'; return; }
+  wrap.style.display='block';
+  const img = files[activeIdx].img;
+  const maxW = 900;
+  const scale = Math.min(1, maxW/img.naturalWidth);
+  const w = Math.round(img.naturalWidth*scale), h = Math.round(img.naturalHeight*scale);
+  [cA,cB].forEach(c=>{c.width=w; c.height=h;});
+  const bctx=cB.getContext('2d'); bctx.drawImage(img,0,0,w,h);
+  const actx=cA.getContext('2d'); actx.drawImage(img,0,0,w,h);
+  applyPipeline(actx,w,h);
+}
+
+/* split slider */
+const handle = document.getElementById('splitHandle');
+function setSplit(clientX){
+  const r = wrap.getBoundingClientRect();
+  let p = (clientX - r.left)/r.width; p=Math.max(0.03,Math.min(0.97,p));
+  cB.style.clipPath = `inset(0 ${(1-p)*100}% 0 0)`;
+  handle.style.left = (p*100)+'%';
+}
+let dragging=false;
+wrap.addEventListener('pointerdown', e=>{dragging=true; setSplit(e.clientX);});
+window.addEventListener('pointermove', e=>{if(dragging) setSplit(e.clientX);});
+window.addEventListener('pointerup', ()=>dragging=false);
+
+/* ---------- Files ---------- */
+const dz = document.getElementById('dropzone'), fi = document.getElementById('fileInput');
+const strip = document.getElementById('filmstrip'), countEl = document.getElementById('count');
+const btnAll = document.getElementById('btnAll'), btnOne = document.getElementById('btnOne');
+
+dz.addEventListener('click', ()=>fi.click());
+dz.addEventListener('dragover', e=>{e.preventDefault(); dz.classList.add('drag');});
+dz.addEventListener('dragleave', ()=>dz.classList.remove('drag'));
+dz.addEventListener('drop', e=>{e.preventDefault(); dz.classList.remove('drag'); addFiles(e.dataTransfer.files);});
+fi.addEventListener('change', ()=>{addFiles(fi.files); fi.value='';});
+
+function addFiles(list){
+  [...list].forEach(f=>{
+    if(!f.type.startsWith('image/')) return;
+    const img = new Image();
+    img.onload = ()=>{
+      files.push({name:f.name, img});
+      if(activeIdx<0) activeIdx=0;
+      refreshUI();
+    };
+    img.src = URL.createObjectURL(f);
+  });
+}
+
+function refreshUI(){
+  countEl.textContent = files.length + (files.length===1?' photo':' photos');
+  btnAll.disabled = btnOne.disabled = files.length===0;
+  strip.style.display = files.length? 'flex':'none';
+  dz.style.display = files.length? 'none':'block';
+  strip.innerHTML='';
+  files.forEach((f,i)=>{
+    const d=document.createElement('div');
+    d.className='thumb'+(i===activeIdx?' active':'');
+    const im=document.createElement('img'); im.src=f.img.src; d.appendChild(im);
+    const rm=document.createElement('button'); rm.className='rm'; rm.textContent='×';
+    rm.onclick=e=>{e.stopPropagation(); files.splice(i,1); if(activeIdx>=files.length) activeIdx=files.length-1; refreshUI();};
+    d.appendChild(rm);
+    d.onclick=()=>{activeIdx=i; refreshUI();};
+    strip.appendChild(d);
+  });
+  const add=document.createElement('div'); add.className='thumb add'; add.textContent='+';
+  add.onclick=()=>fi.click(); strip.appendChild(add);
+  requestRender();
+  buildPresetThumbs();
+}
+
+/* ---------- Preset grid ---------- */
+const grid = document.getElementById('presetGrid');
+function buildPresetThumbs(){
+  grid.innerHTML='';
+  const src = activeIdx>=0 ? files[activeIdx].img : null;
+  PRESETS.forEach(p=>{
+    const btn=document.createElement('button');
+    btn.className='preset'+(p.id===S.preset?' active':'');
+    const c=document.createElement('canvas'); c.width=120; c.height=70;
+    const ctx=c.getContext('2d');
+    if(src){
+      const s=Math.max(120/src.naturalWidth, 70/src.naturalHeight);
+      const dw=src.naturalWidth*s, dh=src.naturalHeight*s;
+      ctx.drawImage(src,(120-dw)/2,(70-dh)/2,dw,dh);
+      if(p.fn){
+        const d=ctx.getImageData(0,0,120,70), px=d.data;
+        for(let i=0;i<px.length;i+=4){
+          const [r,g,b]=p.fn(px[i],px[i+1],px[i+2]);
+          px[i]=clamp(r); px[i+1]=clamp(g); px[i+2]=clamp(b);
+        }
+        ctx.putImageData(d,0,0);
+      }
+    } else { ctx.fillStyle='#22252b'; ctx.fillRect(0,0,120,70); }
+    btn.appendChild(c);
+    const nm=document.createElement('span'); nm.className='nm'; nm.textContent=p.name; btn.appendChild(nm);
+    btn.onclick=()=>{S.preset=p.id; buildPresetThumbs(); requestRender();};
+    grid.appendChild(btn);
+  });
+}
+buildPresetThumbs();
+
+/* ---------- Controls wiring ---------- */
+document.querySelectorAll('.section > .head').forEach(h=>h.addEventListener('click',()=>h.parentElement.classList.toggle('open')));
+function bindSlider(id, valId, key, fmt){
+  const el=document.getElementById(id), v=document.getElementById(valId);
+  el.addEventListener('input',()=>{S[key]=+el.value; v.textContent=fmt?fmt(el.value):el.value; requestRender();});
+}
+bindSlider('sBright','vBright','bright');
+bindSlider('sContrast','vContrast','contrast');
+bindSlider('sHl','vHl','highlights');
+bindSlider('sSh','vSh','shadows');
+bindSlider('sSat','vSat','sat');
+bindSlider('sWarm','vWarm','warm');
+bindSlider('sSharp','vSharp','sharp');
+bindSlider('sVig','vVig','vig');
+bindSlider('sSkin','vSkin','skin');
+bindSlider('sGrain','vGrain','grain');
+const btnAuto=document.getElementById('btnAuto');
+btnAuto.onclick=()=>{
+  S.autoLevels=!S.autoLevels;
+  btnAuto.textContent='✨ Auto-enhance: '+(S.autoLevels?'ON':'OFF');
+  btnAuto.classList.toggle('active',S.autoLevels);
+  requestRender();
+};
+document.getElementById('resetAdjust').onclick=()=>{
+  ['sBright','sContrast','sHl','sSh','sSat','sWarm','sSharp','sVig','sSkin','sGrain'].forEach(id=>document.getElementById(id).value=0);
+  ['vBright','vContrast','vHl','vSh','vSat','vWarm','vSharp','vVig','vSkin','vGrain'].forEach(id=>document.getElementById(id).textContent='0');
+  Object.assign(S,{bright:0,contrast:0,sat:0,warm:0,sharp:0,vig:0,highlights:0,shadows:0,skin:0,grain:0,autoLevels:false});
+  btnAuto.textContent='✨ Auto-enhance: OFF'; btnAuto.classList.remove('active');
+  requestRender();
+};
+document.getElementById('wmText').addEventListener('input',e=>{S.wmText=e.target.value; requestRender();});
+document.getElementById('wmPos').addEventListener('click',e=>{
+  if(e.target.dataset.p){ S.wmPos=e.target.dataset.p;
+    document.querySelectorAll('#wmPos button').forEach(b=>b.classList.toggle('active',b===e.target)); requestRender(); }
+});
+bindSlider('wmSize','vWmSize','wmSize',v=>v+'%');
+bindSlider('wmOp','vWmOp','wmOp',v=>v+'%');
+document.getElementById('maxWidth').addEventListener('change',e=>S.maxWidth=+e.target.value);
+document.getElementById('format').addEventListener('change',e=>S.format=e.target.value);
+document.getElementById('quality').addEventListener('input',e=>{S.quality=+e.target.value/100; document.getElementById('vQual').textContent=e.target.value+'%';});
+
+/* ---------- Export ---------- */
+const prog=document.getElementById('progress'), progFill=document.getElementById('progressFill'), progTxt=document.getElementById('progressTxt');
+
+function processFull(file){
+  return new Promise(res=>{
+    const img=file.img;
+    let w=img.naturalWidth, h=img.naturalHeight;
+    if(S.maxWidth>0 && w>S.maxWidth){ h=Math.round(h*S.maxWidth/w); w=S.maxWidth; }
+    const c=document.createElement('canvas'); c.width=w; c.height=h;
+    const ctx=c.getContext('2d');
+    ctx.drawImage(img,0,0,w,h);
+    applyPipeline(ctx,w,h);
+    c.toBlob(b=>res(b), S.format, S.quality);
+  });
+}
+function ext(){ return S.format==='image/png'?'png':S.format==='image/webp'?'webp':'jpg'; }
+function outName(n){ return n.replace(/\.[^.]+$/,'') + '_edited.' + ext(); }
+
+btnOne.onclick=async()=>{
+  if(activeIdx<0) return;
+  btnOne.disabled=true;
+  const blob=await processFull(files[activeIdx]);
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=outName(files[activeIdx].name); a.click();
+  btnOne.disabled=false;
+};
+
+btnAll.onclick=async()=>{
+  btnAll.disabled=btnOne.disabled=true;
+  prog.style.display='block';
+  const zip=new JSZip();
+  for(let i=0;i<files.length;i++){
+    progTxt.textContent=`Processing ${i+1} of ${files.length} — ${files[i].name}`;
+    progFill.style.width=((i)/files.length*90)+'%';
+    await new Promise(r=>setTimeout(r,10));
+    const blob=await processFull(files[i]);
+    zip.file(outName(files[i].name), blob);
+  }
+  progTxt.textContent='Building ZIP…'; progFill.style.width='95%';
+  const zblob=await zip.generateAsync({type:'blob'});
+  progFill.style.width='100%'; progTxt.textContent=`Done — ${files.length} photos ready ✓`;
+  const a=document.createElement('a'); a.href=URL.createObjectURL(zblob); a.download='batchgrade_photos.zip'; a.click();
+  btnAll.disabled=btnOne.disabled=false;
+  setTimeout(()=>{prog.style.display='none'; progFill.style.width='0%';}, 3000);
+};
+</script>
+<script>
+if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
+</script>
+<div style="text-align:center;font-size:11px;color:#8a8f98;opacity:.7;padding:14px 0 18px">Design &amp; Developed By S-RAHMAN</div>
+</body>
+</html>
