@@ -1,0 +1,10 @@
+{
+  "format": "batchgrade-presets",
+  "version": 1,
+  "name": "Free Sample Pack",
+  "author": "S-RAHMAN",
+  "presets": [
+    {"id":"soft-daylight","name":"Soft Daylight","spec":{"curve":0.25,"shadows":18,"highlights":12,"offset":[3,3,2],"saturation":0.96,"contrast":0.95,"fade":6}},
+    {"id":"night-city","name":"Night City","spec":{"curve":0.45,"shadows":10,"highlights":14,"saturation":1.08,"contrast":1.1,"shadowTint":[-8,0,14],"highlightTint":[10,4,-6]}}
+  ]
+}

@@ -3,6 +3,7 @@
 BatchGrade — batch photo editor (companion to the BatchGrade Studio web app)
 
 Usage examples:
+  python batch_grade.py in out --preset-file pack.json --preset wedding-airy
   python batch_grade.py input_folder output_folder --preset cinematic
   python batch_grade.py in out --preset goldenhour --width 1920 --quality 85 --watermark "© Your Name 2026"
   python batch_grade.py in out --preset bw --sharpen 40 --brightness 10 --contrast 15
@@ -131,6 +132,74 @@ PRESETS = {
     "vivid": p_vivid, "matte": p_matte, "emerald": p_emerald,
 }
 
+
+# ---------------- Preset packs (declarative JSON, no code) ----------------
+SPEC_RANGES = {"curve": (0, 1), "shadows": (-60, 60), "highlights": (-60, 60),
+               "saturation": (0, 2), "contrast": (0.5, 1.6), "fade": (0, 60)}
+SPEC_VEC = {"gain": (0.7, 1.3, 1.0), "offset": (-40, 40, 0.0),
+            "shadowTint": (-40, 40, 0.0), "highlightTint": (-40, 40, 0.0)}
+
+def clean_spec(sp):
+    if not isinstance(sp, dict):
+        raise ValueError("preset has no spec")
+    out = {"bw": sp.get("bw") is True, "curve": 0.0, "shadows": 0.0, "highlights": 0.0,
+           "saturation": 1.0, "contrast": 1.0, "fade": 0.0}
+    for k, (lo, hi) in SPEC_RANGES.items():
+        if k in sp:
+            v = float(sp[k])
+            if not (lo <= v <= hi):
+                raise ValueError(f"{k} must be between {lo} and {hi}")
+            out[k] = v
+    for k, (lo, hi, d) in SPEC_VEC.items():
+        out[k] = [d, d, d]
+        if k in sp:
+            v = sp[k]
+            if not (isinstance(v, list) and len(v) == 3):
+                raise ValueError(f"{k} must be [r, g, b]")
+            v = [float(x) for x in v]
+            if any(not (lo <= x <= hi) for x in v):
+                raise ValueError(f"{k} values must be between {lo} and {hi}")
+            out[k] = v
+    return out
+
+def spec_fn(s):
+    def fn(a):
+        a = a.copy()
+        if s["bw"]:
+            y = _luma(a)
+            a[..., 0] = a[..., 1] = a[..., 2] = y
+        if s["curve"]:
+            a = _film_curve(np.clip(a, 0, 255), s["curve"])
+        l = _luma(a) / 255.0
+        t = np.maximum(0, 0.5 - l) * s["shadows"] - np.maximum(0, l - 0.7) * s["highlights"]
+        a += t[..., None]
+        a = a * np.array(s["gain"]) + np.array(s["offset"])
+        m = _luma(a)[..., None]
+        a = m + (a - m) * s["saturation"]
+        a = 128 + (a - 128) * s["contrast"]
+        l = np.clip(_luma(a) / 255.0, 0, 1)[..., None]
+        a = a + np.array(s["shadowTint"]) * (1 - l) + np.array(s["highlightTint"]) * l
+        if s["fade"]:
+            f = s["fade"]
+            a = f + np.clip(a, 0, 255) * (255 - f) / 255
+        return a
+    return fn
+
+def load_pack(path):
+    import json
+    p = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not (isinstance(p, dict) and p.get("format") == "batchgrade-presets"
+            and p.get("version") == 1 and isinstance(p.get("presets"), list)):
+        raise ValueError("Not a BatchGrade preset pack")
+    out = {}
+    import re
+    for i, x in enumerate(p["presets"][:200]):
+        pid, name = str(x.get("id", "")), str(x.get("name", ""))
+        if not re.fullmatch(r"[a-z0-9-]{1,40}", pid) or not name:
+            raise ValueError(f"Preset {i+1} needs an id (a-z, 0-9, -) and a name")
+        out[pid] = spec_fn(clean_spec(x.get("spec")))
+    return out
+
 # ---------------- Pipeline ----------------
 
 def auto_levels(a):
@@ -212,7 +281,7 @@ def process_one(path, out_dir, args):
     a = np.asarray(img, dtype=np.float64)
     if args.auto:
         a = auto_levels(a)
-    fn = PRESETS[args.preset]
+    fn = args.preset_fns[args.preset]
     if fn is not None:
         a = fn(a)
     a = apply_adjustments(a, args)
@@ -238,9 +307,11 @@ def process_one(path, out_dir, args):
 
 def main():
     ap = argparse.ArgumentParser(description="Batch photo editor — grade, resize, watermark, export.")
-    ap.add_argument("input", help="Input folder (or single image)")
-    ap.add_argument("output", help="Output folder")
-    ap.add_argument("--preset", default="original", choices=sorted(PRESETS), help="Color grade preset")
+    ap.add_argument("input", nargs="?", help="Input folder (or single image)")
+    ap.add_argument("output", nargs="?", help="Output folder")
+    ap.add_argument("--preset", default="original", help="Preset id (built-in, or from --preset-file)")
+    ap.add_argument("--preset-file", default="", help="Load extra presets from a BatchGrade preset pack (.json)")
+    ap.add_argument("--list-presets", action="store_true", help="List available presets and exit")
     ap.add_argument("--auto", action="store_true", help="Auto-enhance (one-tap fix) before grading")
     ap.add_argument("--brightness", type=int, default=0, help="-60..60")
     ap.add_argument("--contrast", type=int, default=0, help="-50..50")
@@ -259,6 +330,21 @@ def main():
     ap.add_argument("--wm-size", type=float, default=3.0, help="Text size as %% of image width")
     ap.add_argument("--wm-opacity", type=int, default=60, help="10..100")
     args = ap.parse_args()
+
+    fns = dict(PRESETS)
+    if args.preset_file:
+        try:
+            fns.update(load_pack(args.preset_file))
+        except Exception as e:
+            sys.exit(f"Could not load preset pack: {e}")
+    if args.list_presets:
+        print("\n".join(sorted(fns)))
+        return
+    if args.preset not in fns:
+        sys.exit(f"Unknown preset '{args.preset}'. Use --list-presets to see options.")
+    args.preset_fns = fns
+    if not (args.input and args.output):
+        ap.error("input and output folders are required")
 
     src = Path(args.input)
     out_dir = Path(args.output)

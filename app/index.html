@@ -121,7 +121,11 @@ select, input[type=text], input[type=number]{width:100%; background:var(--surfac
 
   <div class="section open" id="secPresets">
     <button class="head">Presets <span class="chev">▾</span></button>
-    <div class="body"><div class="preset-grid" id="presetGrid"></div></div>
+    <div class="body"><div class="preset-grid" id="presetGrid"></div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap">
+        <label class="btn-ghost" style="cursor:pointer;font-size:12px;padding:7px 12px;border:1px solid var(--border);border-radius:8px">+ Load preset pack (.json)<input type="file" id="packInput" accept=".json,application/json" hidden></label>
+        <span id="packMsg" style="font-size:12px;color:var(--muted,#8a8f98)"></span>
+      </div></div>
   </div>
 
   <div class="section" id="secAdjust">
@@ -293,9 +297,53 @@ const PRESETS = [
   }},
 ];
 
+/* ---------- Preset packs (declarative, no code) ---------- */
+// A pack preset is plain numbers, so loading a pack can never run code.
+const SPEC_RANGES = {
+  curve:[0,1], shadows:[-60,60], highlights:[-60,60], saturation:[0,2], contrast:[0.5,1.6], fade:[0,60]
+};
+const SPEC_VEC = { gain:[0.7,1.3,1], offset:[-40,40,0], shadowTint:[-40,40,0], highlightTint:[-40,40,0] };
+function cleanSpec(sp){
+  if(!sp || typeof sp!=='object') throw new Error('preset has no spec');
+  const out={ bw: sp.bw===true, curve:0, shadows:0, highlights:0, saturation:1, contrast:1, fade:0 };
+  for(const k in SPEC_RANGES){ if(sp[k]!==undefined){ const v=Number(sp[k]); const [lo,hi]=SPEC_RANGES[k];
+    if(!Number.isFinite(v)||v<lo||v>hi) throw new Error(k+' must be between '+lo+' and '+hi); out[k]=v; } }
+  for(const k in SPEC_VEC){ const [lo,hi,def]=SPEC_VEC[k]; out[k]=[def,def,def];
+    if(sp[k]!==undefined){ if(!Array.isArray(sp[k])||sp[k].length!==3) throw new Error(k+' must be [r,g,b]');
+      out[k]=sp[k].map(Number); if(out[k].some(v=>!Number.isFinite(v)||v<lo||v>hi)) throw new Error(k+' values must be between '+lo+' and '+hi); } }
+  return out;
+}
+function specFn(s){
+  return (r,g,b)=>{
+    if(s.bw){ const y=r*0.299+g*0.587+b*0.114; r=g=b=y; }
+    if(s.curve){ r=filmC(clamp(r),s.curve); g=filmC(clamp(g),s.curve); b=filmC(clamp(b),s.curve); }
+    let l=(r*0.299+g*0.587+b*0.114)/255;
+    const t=Math.max(0,0.5-l)*s.shadows - Math.max(0,l-0.7)*s.highlights;
+    r+=t; g+=t; b+=t;
+    r=r*s.gain[0]+s.offset[0]; g=g*s.gain[1]+s.offset[1]; b=b*s.gain[2]+s.offset[2];
+    const m=r*0.299+g*0.587+b*0.114;
+    r=m+(r-m)*s.saturation; g=m+(g-m)*s.saturation; b=m+(b-m)*s.saturation;
+    r=128+(r-128)*s.contrast; g=128+(g-128)*s.contrast; b=128+(b-128)*s.contrast;
+    l=Math.min(1,Math.max(0,(r*0.299+g*0.587+b*0.114)/255));
+    r+=s.shadowTint[0]*(1-l)+s.highlightTint[0]*l; g+=s.shadowTint[1]*(1-l)+s.highlightTint[1]*l; b+=s.shadowTint[2]*(1-l)+s.highlightTint[2]*l;
+    if(s.fade){ const f=s.fade, k=(255-f)/255; r=f+clamp(r)*k; g=f+clamp(g)*k; b=f+clamp(b)*k; }
+    return [r,g,b];
+  };
+}
+function loadPack(json){
+  const p = typeof json==='string' ? JSON.parse(json) : json;
+  if(!p || p.format!=='batchgrade-presets' || p.version!==1 || !Array.isArray(p.presets)) throw new Error('Not a BatchGrade preset pack');
+  if(p.presets.length>200) throw new Error('Too many presets in one pack');
+  return p.presets.map((x,i)=>{
+    const id=String(x.id||''), name=String(x.name||'').slice(0,24);
+    if(!/^[a-z0-9-]{1,40}$/.test(id)||!name) throw new Error('Preset '+(i+1)+' needs an id (a-z, 0-9, -) and a name');
+    return { id:'pack-'+id, name, fn:specFn(cleanSpec(x.spec)), pack:true };
+  });
+}
+
 /* ---------- Core pipeline ---------- */
 function applyPipeline(ctx, w, h){
-  const preset = PRESETS.find(p=>p.id===S.preset);
+  const preset = PRESETS.find(p=>p.id===S.preset) || PRESETS[0];
   const needPixels = preset.fn || S.bright||S.contrast||S.sat||S.warm||S.highlights||S.shadows||S.grain||S.autoLevels;
   if(needPixels){
     const d = ctx.getImageData(0,0,w,h), px = d.data;
@@ -511,6 +559,23 @@ function buildPresetThumbs(){
 }
 buildPresetThumbs();
 
+/* ---------- Preset pack loading ---------- */
+function addPack(text, remember){
+  const list = loadPack(text);
+  for(let i=PRESETS.length-1;i>=0;i--) if(PRESETS[i].pack) PRESETS.splice(i,1);
+  PRESETS.push(...list);
+  if(remember){ try{ localStorage.setItem('bg_pack', text); }catch(e){} }
+  buildPresetThumbs();
+  return list.length;
+}
+try{ const saved=localStorage.getItem('bg_pack'); if(saved) addPack(saved,false); }catch(e){}
+document.getElementById('packInput').addEventListener('change', async ev=>{
+  const f=ev.target.files[0]; if(!f) return; const msg=document.getElementById('packMsg');
+  try{ const n=addPack(await f.text(), true); msg.textContent='Loaded '+n+' presets from '+f.name; }
+  catch(e){ msg.textContent='Could not load: '+e.message; }
+  ev.target.value='';
+});
+
 /* ---------- Controls wiring ---------- */
 document.querySelectorAll('.section > .head').forEach(h=>h.addEventListener('click',()=>h.parentElement.classList.toggle('open')));
 function bindSlider(id, valId, key, fmt){
@@ -600,6 +665,6 @@ btnAll.onclick=async()=>{
 <script>
 if('serviceWorker' in navigator){ navigator.serviceWorker.register('sw.js').catch(()=>{}); }
 </script>
-<div style="text-align:center;font-size:11px;color:#8a8f98;opacity:.7;padding:14px 0 18px">Design &amp; Developed By S-RAHMAN</div>
+<div style="text-align:center;font-size:11px;color:#8a8f98;opacity:.7;padding:14px 0 110px">Design &amp; Developed By S-RAHMAN</div>
 </body>
 </html>

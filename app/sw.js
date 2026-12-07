@@ -1,5 +1,5 @@
 /* BatchGrade Studio — service worker: cache-first so the app works offline */
-const CACHE = 'batchgrade-v3';
+const CACHE = 'batchgrade-v4';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './jszip.min.js'];
 
 self.addEventListener('install', e => {

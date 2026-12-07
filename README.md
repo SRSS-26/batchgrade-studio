@@ -17,6 +17,17 @@ Your photos never leave your device. There is no upload, no account and no serve
 
 > The "HB" and "iPhone" presets are emulations of those looks, based on how their colour science is publicly described. They are not affiliated with or endorsed by Hasselblad or Apple.
 
+## Preset packs
+
+Add more looks by loading a **preset pack**, a small `.json` file:
+
+- **Browser/phone:** Presets → **+ Load preset pack (.json)**. The app remembers it.
+- **Python:** `python batch_grade.py in/ out/ --preset-file pack.json --preset soft-daylight`
+
+Try the free [sample pack](presets/free-sample-pack.json), or make your own with the [preset format guide](presets/PRESET_FORMAT.md).
+
+**BatchGrade Pro Preset Pack** adds 12 premium looks (wedding, portrait, street, food, landscape and film) as a one-time purchase that supports this free project. Purchase link coming soon.
+
 ## Three ways to use it
 
 ### 1. In your browser
@@ -32,6 +43,7 @@ pip install -r requirements.txt
 python batch_grade.py photos/ out/ --preset hncs --auto --shadows 20 --skin-smooth 30 --grain 10
 python batch_grade.py photos/ out/ --preset cinematic --width 1920 --quality 85 --watermark "© Your Name 2026"
 python batch_grade.py --help   # every option
+python batch_grade.py --list-presets
 ```
 
 ## Contributing
