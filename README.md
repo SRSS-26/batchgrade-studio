@@ -6,6 +6,8 @@ Your photos never leave your device. There is no upload, no account and no serve
 
 ![BatchGrade Studio](docs/screenshot.png)
 
+> ⭐ Want more looks? **[Get the Pro Preset Pack](https://buy.polar.sh/polar_cl_8OLuKtACsp2WbbUrmF5QBywhrhxH1gqTumLKE2d8U8q)**: 12 premium presets, one-time purchase.
+
 ## Features
 
 - **15 presets**, including Hasselblad-inspired looks (HB Natural, HB Portrait, HB Film Curve, HB HDR), an iPhone-style Smart HDR look, Cinematic, Golden Hour, Cool Film, B&W, Vintage, Vivid, Matte, Emerald and Noir
@@ -26,7 +28,11 @@ Add more looks by loading a **preset pack**, a small `.json` file:
 
 Try the free [sample pack](presets/free-sample-pack.json), or make your own with the [preset format guide](presets/PRESET_FORMAT.md).
 
-**BatchGrade Pro Preset Pack** adds 12 premium looks (wedding, portrait, street, food, landscape and film) as a one-time purchase that supports this free project. Purchase link coming soon.
+### ⭐ BatchGrade Pro Preset Pack
+
+12 premium looks: Wedding Airy, Wedding Classic, Portrait Warm, Portrait Clean, Street Gritty, Teal & Orange, Food Fresh, Landscape Vivid, Landscape Moody, Warm Film 400, Slide Film and B&W Silver. It's a one-time purchase, works in both the app and Python, and supports this free project.
+
+[![Buy BatchGrade Pro](https://img.shields.io/badge/Buy%20BatchGrade%20Pro-12%20presets-f0a53c?style=for-the-badge)](https://buy.polar.sh/polar_cl_8OLuKtACsp2WbbUrmF5QBywhrhxH1gqTumLKE2d8U8q)
 
 ## Three ways to use it
 
